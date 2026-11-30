@@ -20,23 +20,27 @@ const (
 	SummarizeFailed
 	SummarizeErrors
 	SummarizeOutput
-	SummarizeAll = SummarizeSkipped | SummarizeFailed | SummarizeErrors | SummarizeOutput
+	SummarizeUnfinished
+	SummarizeAll = SummarizeSkipped | SummarizeFailed | SummarizeErrors |
+		SummarizeOutput | SummarizeUnfinished
 )
 
 var summaryValues = map[Summary]string{
-	SummarizeSkipped: "skipped",
-	SummarizeFailed:  "failed",
-	SummarizeErrors:  "errors",
-	SummarizeOutput:  "output",
+	SummarizeSkipped:    "skipped",
+	SummarizeFailed:     "failed",
+	SummarizeErrors:     "errors",
+	SummarizeOutput:     "output",
+	SummarizeUnfinished: "unfinished",
 }
 
 var summaryFromValue = map[string]Summary{
-	"none":    SummarizeNone,
-	"skipped": SummarizeSkipped,
-	"failed":  SummarizeFailed,
-	"errors":  SummarizeErrors,
-	"output":  SummarizeOutput,
-	"all":     SummarizeAll,
+	"none":       SummarizeNone,
+	"skipped":    SummarizeSkipped,
+	"failed":     SummarizeFailed,
+	"errors":     SummarizeErrors,
+	"output":     SummarizeOutput,
+	"unfinished": SummarizeUnfinished,
+	"all":        SummarizeAll,
 }
 
 func (s Summary) String() string {
@@ -74,17 +78,21 @@ func PrintSummary(out io.Writer, execution *Execution, opts Summary) {
 	if opts.Includes(SummarizeFailed) {
 		writeTestCaseSummary(out, execSummary, formatFailed())
 	}
+	if opts.Includes(SummarizeUnfinished) {
+		writeTestCaseSummary(out, execSummary, formatUnfinished())
+	}
 
 	errors := execution.Errors()
 	if opts.Includes(SummarizeErrors) {
 		writeErrorSummary(out, errors)
 	}
 
-	fmt.Fprintf(out, "\n%s %d tests%s%s%s in %s\n",
+	fmt.Fprintf(out, "\n%s %d tests%s%s%s%s in %s\n",
 		formatExecStatus(execution),
 		execution.Total(),
 		formatTestCount(len(execution.Skipped()), "skipped", ""),
 		formatTestCount(len(execution.Failed()), "failure", "s"),
+		formatTestCount(len(execution.Unfinished()), "unfinished", ""),
 		formatTestCount(countErrors(errors), "error", "s"),
 		FormatDurationAsSeconds(execution.Elapsed(), 3))
 }
@@ -145,6 +153,7 @@ func countErrors(errors []string) int {
 type executionSummary interface {
 	Failed() []TestCase
 	Skipped() []TestCase
+	Unfinished() []TestCase
 	OutputLines(TestCase) []string
 }
 
@@ -212,6 +221,17 @@ func formatSkipped() testCaseFormatConfig {
 		prefix: withColor("SKIP"),
 		getter: func(execution executionSummary) []TestCase {
 			return execution.Skipped()
+		},
+	}
+}
+
+func formatUnfinished() testCaseFormatConfig {
+	withColor := color.MagentaString
+	return testCaseFormatConfig{
+		header: withColor("Unfinished"),
+		prefix: withColor("UNFINISHED"),
+		getter: func(execution executionSummary) []TestCase {
+			return execution.Unfinished()
 		},
 	}
 }

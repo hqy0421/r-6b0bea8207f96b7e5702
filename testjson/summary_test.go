@@ -25,7 +25,7 @@ func TestSummary_String(t *testing.T) {
 		{
 			name:     "all",
 			summary:  SummarizeAll,
-			expected: "skipped,failed,errors,output",
+			expected: "skipped,failed,errors,output,unfinished",
 		},
 		{
 			name:     "one value",
@@ -260,6 +260,17 @@ func TestPrintSummary(t *testing.T) {
 				for name, pkg := range exec.packages {
 					assert.Equal(t, len(pkg.running), 0, "package %v still had tests in running", name)
 				}
+			},
+		},
+		{
+			name:        "interrupted run has unfinished tests",
+			config:      scanConfigFromGolden("input/go-test-json-interrupted.out"),
+			expectedOut: "summary/interrupted-run",
+			expected: func(t *testing.T, exec *Execution) {
+				unfinished := exec.Unfinished()
+				assert.Equal(t, len(unfinished), 1)
+				assert.Equal(t, unfinished[0].Test.Name(), "TestRunning")
+				assert.Equal(t, len(exec.Failed()), 1)
 			},
 		},
 		{

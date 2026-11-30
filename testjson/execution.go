@@ -81,6 +81,11 @@ type Package struct {
 	Failed  []TestCase
 	Skipped []TestCase
 	Passed  []TestCase
+	// Unfinished are tests that started but never reported a result because
+	// the package ended before they completed, for example when the test run
+	// was interrupted by a signal. Unlike Failed tests, an Unfinished test
+	// did not produce a pass/fail verdict.
+	Unfinished []TestCase
 
 	// Start is the earliest timestamp reported by any event for this package.
 	Start time.Time
@@ -121,6 +126,10 @@ type Package struct {
 	// output caused by a test timeout. This is necessary to work around a race
 	// condition in test2json. See https://github.com/golang/go/issues/57305.
 	testTimeoutPanicInTest string
+
+	// interrupted is true if the test run was interrupted (ex: the process
+	// received a signal) before the scan of test output completed.
+	interrupted bool
 }
 
 // Result returns if the package passed, failed, or was skipped because there
@@ -135,7 +144,8 @@ func (p *Package) Elapsed() time.Duration {
 	return p.elapsed
 }
 
-// TestCases returns all the test cases.
+// TestCases returns all the test cases that reported a result. Tests that
+// never finished (Package.Unfinished) are not included.
 func (p *Package) TestCases() []TestCase {
 	tc := append([]TestCase{}, p.Passed...)
 	tc = append(tc, p.Failed...)
@@ -267,7 +277,9 @@ func (p *Package) TestMainFailed() bool {
 	if p.testTimeoutPanicInTest != "" {
 		return true
 	}
-	return p.action == ActionFail && len(p.Failed) == 0
+	// An interrupted run may fail a package with no test failures because the
+	// package was stopped, not because TestMain or init failed.
+	return p.action == ActionFail && len(p.Failed) == 0 && !p.interrupted
 }
 
 // IsEmpty returns true if this package contains no tests.
@@ -277,12 +289,20 @@ func (p *Package) IsEmpty() bool {
 
 const neverFinished time.Duration = -1
 
-// end adds any tests that were missing an ActionFail TestEvent to the list of
-// Failed, and returns a slice of artificial TestEvent for the missing ones.
+// end moves any tests that are missing a terminal TestEvent out of running,
+// and returns a slice of artificial TestEvent for the ones that failed.
 //
-// This is done to work around 'go test' not sending the ActionFail TestEvents
-// in some cases, when a test panics.
-func (p *Package) end() []TestEvent {
+// Tests are added to the list of Failed when the package reported a result,
+// or when the package output suggests a panic. This is done to work around
+// 'go test' not sending the ActionFail TestEvents in some cases, when a test
+// panics.
+//
+// Tests are added to the list of Unfinished, and no artificial TestEvent is
+// created for them, when the test run ended before they reported a result:
+// either the run was interrupted (ex: the process received a signal), or the
+// package never reported a result. An unfinished test neither passed nor
+// failed.
+func (p *Package) end(interrupted bool) []TestEvent {
 	result := make([]TestEvent, 0, len(p.running))
 	for k, tc := range p.running {
 		if tc.Test.IsSubTest() && rootTestPassed(p, tc) {
@@ -292,6 +312,18 @@ func (p *Package) end() []TestEvent {
 		}
 
 		tc.Elapsed = neverFinished
+		switch {
+		case p.panicked:
+			// The package output suggests the test binary panicked, so the
+			// test almost certainly did not pass.
+		case interrupted, p.action == "":
+			// The test run ended before the test reported a result, so the
+			// test neither passed nor failed.
+			p.Unfinished = append(p.Unfinished, tc)
+			delete(p.running, k)
+			continue
+		}
+
 		p.Failed = append(p.Failed, tc)
 
 		result = append(result, TestEvent{
@@ -598,6 +630,21 @@ func (e *Execution) Failed() []TestCase {
 	return failed
 }
 
+// Unfinished returns a list of all the test cases that started but never
+// reported a result because the test run ended before they completed, for
+// example when the process was interrupted by a signal. An unfinished test
+// neither passed nor failed.
+func (e *Execution) Unfinished() []TestCase {
+	if e == nil {
+		return nil
+	}
+	var unfinished []TestCase
+	for _, name := range sortedKeys(e.packages) {
+		unfinished = append(unfinished, e.packages[name].Unfinished...)
+	}
+	return unfinished
+}
+
 // FilterFailedUnique filters a slice of failed TestCases to remove any parent
 // tests that have failed subtests. The parent test will always be run when
 // running any of its subtests.
@@ -701,11 +748,12 @@ func (e *Execution) HasDataRace() bool {
 	return false
 }
 
-func (e *Execution) end() []TestEvent {
+func (e *Execution) end(interrupted bool) []TestEvent {
 	e.done = true
 	var result []TestEvent
 	for _, pkg := range e.packages {
-		result = append(result, pkg.end()...)
+		pkg.interrupted = interrupted
+		result = append(result, pkg.end(interrupted)...)
 	}
 	return result
 }
@@ -743,6 +791,11 @@ type ScanConfig struct {
 	Execution *Execution
 	// Stop is called when ScanTestOutput fails during a scan.
 	Stop func()
+	// Interrupted, if non-nil, is called after the scan of Stdout and Stderr
+	// has completed, to check if the test run was interrupted (ex: the
+	// process received a signal). Tests that never reported a result in an
+	// interrupted run are categorized as unfinished instead of failed.
+	Interrupted func() bool
 	// IgnoreNonJSONOutputLines causes ScanTestOutput to ignore non-JSON lines received from
 	// the Stdout reader. Instead of causing an error, the lines will be sent to Handler.Err.
 	IgnoreNonJSONOutputLines bool
@@ -791,7 +844,8 @@ func ScanTestOutput(config ScanConfig) (*Execution, error) {
 	})
 
 	err := group.Wait()
-	for _, event := range execution.end() {
+	interrupted := config.Interrupted != nil && config.Interrupted()
+	for _, event := range execution.end(interrupted) {
 		if err := config.Handler.Event(event, execution); err != nil {
 			return execution, err
 		}

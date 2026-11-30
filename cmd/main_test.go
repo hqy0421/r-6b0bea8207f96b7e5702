@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/fatih/color"
@@ -477,6 +478,82 @@ func TestRun_InputFromStdin(t *testing.T) {
 	})
 	assert.NilError(t, err)
 	assert.Assert(t, cmp.Contains(stdout.String(), "DONE 1"))
+}
+
+func TestRun_ExitCodeWhenRunIsInterrupted(t *testing.T) {
+	// 'go test' exited 0, but the event stream ended before all tests
+	// reported a result (ex: the process was interrupted).
+	jsonPartial := `{"Package": "pkg", "Action": "run"}
+{"Package": "pkg", "Test": "TestOne", "Action": "run"}
+{"Package": "pkg", "Test": "TestOne", "Action": "pass"}
+{"Package": "pkg", "Test": "TestTwo", "Action": "run"}
+`
+	fn := func([]string) *proc {
+		return &proc{
+			cmd:    fakeWaiter{},
+			stdout: strings.NewReader(jsonPartial),
+			stderr: bytes.NewReader(nil),
+		}
+	}
+	reset := patchStartGoTestFn(fn)
+	defer reset()
+
+	out := new(bytes.Buffer)
+	opts := &options{
+		rawCommand:  true,
+		args:        []string{"./test.test"},
+		format:      "testname",
+		stdout:      out,
+		stderr:      os.Stderr,
+		hideSummary: newHideSummaryValue(),
+	}
+	err := run(opts)
+	// the run did not complete, so the exit code must not be success
+	assert.Error(t, err, "exit code 1")
+	assert.Equal(t, ExitCodeWithDefault(err), 1)
+	assert.Assert(t, cmp.Contains(out.String(), "DONE 2 tests, 1 unfinished"))
+}
+
+func TestRun_SignalInterruptsRun(t *testing.T) {
+	jsonPartial := `{"Package": "pkg", "Action": "run"}
+{"Package": "pkg", "Test": "TestOne", "Action": "run"}
+{"Package": "pkg", "Test": "TestOne", "Action": "pass"}
+{"Package": "pkg", "Test": "TestTwo", "Action": "run"}
+`
+	fn := func([]string) *proc {
+		return &proc{
+			cmd:    fakeWaiter{},
+			stdout: strings.NewReader(jsonPartial),
+			stderr: bytes.NewReader(nil),
+			signal: int32(syscall.SIGINT),
+		}
+	}
+	reset := patchStartGoTestFn(fn)
+	defer reset()
+
+	out := new(bytes.Buffer)
+	opts := &options{
+		rawCommand:  true,
+		args:        []string{"./test.test"},
+		format:      "testname",
+		stdout:      out,
+		stderr:      os.Stderr,
+		hideSummary: newHideSummaryValue(),
+		postRunHookCmd: &commandValue{
+			command: []string{"go", "run", "./testdata/postrunhook/main.go"},
+		},
+	}
+	err := run(opts)
+	// 128 + SIGINT, matching the bash exit code for a signal
+	assert.Error(t, err, "exit code 130")
+	assert.Equal(t, ExitCodeWithDefault(err), 130)
+
+	// the interrupted test is reported as unfinished, not failed, and the
+	// post-run command can see the count of unfinished tests
+	assert.Assert(t, cmp.Contains(out.String(), "=== Unfinished"))
+	assert.Assert(t, cmp.Contains(out.String(), "DONE 2 tests, 1 unfinished"))
+	assert.Assert(t, cmp.Contains(out.String(), "TESTS_UNFINISHED=1"))
+	assert.Assert(t, cmp.Contains(out.String(), "TESTS_FAILED=0"))
 }
 
 func TestRun_JsonFileIsSyncedBeforePostRunCommand(t *testing.T) {

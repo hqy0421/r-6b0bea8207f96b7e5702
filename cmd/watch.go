@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sync/atomic"
 
 	"gotest.tools/gotestsum/internal/filewatcher"
 	"gotest.tools/gotestsum/testjson"
@@ -85,6 +86,9 @@ func runSingle(opts *options, dir string) (*testjson.Execution, error) {
 		Stderr:  goTestProc.stderr,
 		Handler: handler,
 		Stop:    cancel,
+		Interrupted: func() bool {
+			return atomic.LoadInt32(&goTestProc.signal) != 0
+		},
 	}
 	exec, err := testjson.ScanTestOutput(cfg)
 	handler.Flush()

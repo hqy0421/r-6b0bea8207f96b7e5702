@@ -9,7 +9,7 @@ Flags:
   -f, --format string                               print format of test input (default "pkgname")
       --format-hide-empty-pkg                       do not print empty packages in compact formats
       --format-icons string                         use different icons, see help for options
-      --hide-summary summary                        hide sections of the summary: skipped,failed,errors,output (default none)
+      --hide-summary summary                        hide sections of the summary: skipped,failed,errors,output,unfinished (default none)
       --jsonfile string                             write all TestEvents to file
       --jsonfile-timing-events string               write only the pass, skip, and fail TestEvents to the file
       --junitfile string                            write a JUnit XML file

@@ -177,6 +177,7 @@ func postRunHook(opts *options, execution *testjson.Execution) error {
 		fmt.Sprintf("TESTS_FAILED=%d", len(execution.Failed())),
 		fmt.Sprintf("TESTS_SKIPPED=%d", len(execution.Skipped())),
 		fmt.Sprintf("TESTS_ERRORS=%d", len(execution.Errors())),
+		fmt.Sprintf("TESTS_UNFINISHED=%d", len(execution.Unfinished())),
 	)
 	return cmd.Run()
 }

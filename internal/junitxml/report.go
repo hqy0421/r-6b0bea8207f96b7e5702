@@ -34,6 +34,7 @@ type JUnitTestSuite struct {
 	XMLName    xml.Name        `xml:"testsuite"`
 	Tests      int             `xml:"tests,attr"`
 	Failures   int             `xml:"failures,attr"`
+	Errors     int             `xml:"errors,attr,omitempty"`
 	Skipped    int             `xml:"skipped,attr,omitempty"`
 	Time       string          `xml:"time,attr"`
 	Name       string          `xml:"name,attr"`
@@ -51,6 +52,7 @@ type JUnitTestCase struct {
 	Properties  *JUnitProperties  `xml:"properties,omitempty"`
 	SkipMessage *JUnitSkipMessage `xml:"skipped,omitempty"`
 	Failure     *JUnitFailure     `xml:"failure,omitempty"`
+	Error       *JUnitError       `xml:"error,omitempty"`
 }
 
 // JUnitSkipMessage contains the reason why a testcase was skipped.
@@ -74,6 +76,14 @@ type JUnitProperty struct {
 type JUnitFailure struct {
 	Message  string `xml:"message,attr"`
 	Type     string `xml:"type,attr"`
+	Contents string `xml:",chardata"`
+}
+
+// JUnitError contains data related to a test that did not complete, for
+// example because the test run was interrupted before the test finished.
+// An error is distinct from a failure: the test did not produce a verdict.
+type JUnitError struct {
+	Message  string `xml:"message,attr"`
 	Contents string `xml:",chardata"`
 }
 
@@ -113,7 +123,7 @@ func generate(exec *testjson.Execution, cfg Config) JUnitTestSuites {
 		Name:     cfg.ProjectName,
 		Tests:    total,
 		Failures: len(exec.Failed()),
-		Errors:   len(exec.Errors()),
+		Errors:   len(exec.Errors()) + len(exec.Unfinished()),
 		Time:     formatDurationAsSeconds(exec.Elapsed()),
 	}
 
@@ -139,6 +149,7 @@ func generate(exec *testjson.Execution, cfg Config) JUnitTestSuites {
 			Properties: packageProperties(version),
 			TestCases:  packageTestCases(pkg, cfg.FormatTestCaseClassname),
 			Failures:   len(pkg.Failed),
+			Errors:     len(pkg.Unfinished),
 			Skipped:    len(pkg.Skipped),
 			Timestamp:  cfg.customTimestamp,
 		}
@@ -216,6 +227,15 @@ func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnit
 		cases = append(cases, jtc)
 	}
 
+	for _, tc := range pkg.Unfinished {
+		jtc := newJUnitTestCase(tc, formatClassname)
+		jtc.Error = &JUnitError{
+			Message:  "test did not finish, the test run was interrupted",
+			Contents: strings.Join(pkg.OutputLines(tc), ""),
+		}
+		cases = append(cases, jtc)
+	}
+
 	for _, tc := range pkg.Skipped {
 		jtc := newJUnitTestCase(tc, formatClassname)
 		jtc.SkipMessage = &JUnitSkipMessage{
@@ -232,10 +252,17 @@ func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnit
 }
 
 func newJUnitTestCase(tc testjson.TestCase, formatClassname FormatFunc) JUnitTestCase {
+	elapsed := tc.Elapsed
+	if elapsed < 0 {
+		// A negative elapsed means the test never finished, so the elapsed
+		// time is unknown. Use 0 to keep the report valid for consumers that
+		// reject negative durations.
+		elapsed = 0
+	}
 	return JUnitTestCase{
 		Classname:  formatClassname(tc.Package),
 		Name:       tc.Test.Name(),
-		Time:       formatDurationAsSeconds(tc.Elapsed),
+		Time:       formatDurationAsSeconds(elapsed),
 		Properties: encodeAttributes(tc.Attributes),
 	}
 }

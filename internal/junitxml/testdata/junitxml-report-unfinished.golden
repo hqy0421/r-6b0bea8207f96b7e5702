@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="test" tests="3" failures="1" errors="1" time="2.1">
+	<testsuite tests="1" failures="0" time="0.300000" name="example.com/project/one" timestamp="0001-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go7.7.7"></property>
+		</properties>
+		<testcase classname="example.com/project/one" name="TestPassed" time="0.100000"></testcase>
+	</testsuite>
+	<testsuite tests="2" failures="1" errors="1" time="0.000000" name="example.com/project/two" timestamp="0001-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go7.7.7"></property>
+		</properties>
+		<testcase classname="example.com/project/two" name="TestFailed" time="0.100000">
+			<failure message="Failed" type="">=== RUN   TestFailed&#xA;    two_test.go:18: assertion failed&#xA;--- FAIL: TestFailed (0.10s)&#xA;</failure>
+		</testcase>
+		<testcase classname="example.com/project/two" name="TestRunning" time="0.000000">
+			<error message="test did not finish, the test run was interrupted">=== RUN   TestRunning&#xA;    two_test.go:30: still working...&#xA;</error>
+		</testcase>
+	</testsuite>
+</testsuites>

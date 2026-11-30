@@ -190,6 +190,110 @@ func TestScanTestOutput_WithMissingEvents(t *testing.T) {
 	assert.DeepEqual(t, expected, handler.events[start:], cmpTestEventShallow)
 }
 
+func TestScanTestOutput_WithInterruptedRun(t *testing.T) {
+	// Simulates a test run that ended before all tests reported a result
+	// (ex: the process was interrupted, or killed, before 'go test'
+	// completed). The "partial" and "panicked" packages never reported a
+	// result, and TestRunning never reported a terminal event.
+	source := `{"Package":"example.com/done","Action":"run"}
+{"Package":"example.com/done","Test":"TestPassed","Action":"run"}
+{"Package":"example.com/done","Test":"TestPassed","Action":"pass","Elapsed":0.1}
+{"Package":"example.com/done","Action":"pass","Elapsed":0.1}
+{"Package":"example.com/concluded","Action":"run"}
+{"Package":"example.com/concluded","Test":"TestMissing","Action":"run"}
+{"Package":"example.com/concluded","Action":"fail","Elapsed":0.2}
+{"Package":"example.com/panicked","Action":"run"}
+{"Package":"example.com/panicked","Test":"TestTimeout","Action":"run"}
+{"Package":"example.com/panicked","Test":"TestTimeout","Action":"output","Output":"panic: test timed out\n"}
+{"Package":"example.com/partial","Action":"run"}
+{"Package":"example.com/partial","Test":"TestFailed","Action":"run"}
+{"Package":"example.com/partial","Test":"TestFailed","Action":"fail","Elapsed":0.3}
+{"Package":"example.com/partial","Test":"TestRunning","Action":"run"}
+{"Package":"example.com/partial","Test":"TestRunning","Action":"output","Output":"some diagnostic output\n"}
+`
+	handler := &captureHandler{}
+	exec, err := ScanTestOutput(ScanConfig{
+		Stdout:  strings.NewReader(source),
+		Handler: handler,
+	})
+	assert.NilError(t, err)
+
+	// results received before the interruption are preserved
+	done := exec.Package("example.com/done")
+	assert.Equal(t, len(done.Passed), 1)
+	assert.Equal(t, done.Passed[0].Test.Name(), "TestPassed")
+
+	partial := exec.Package("example.com/partial")
+	assert.Equal(t, len(partial.Failed), 1)
+	assert.Equal(t, partial.Failed[0].Test.Name(), "TestFailed")
+
+	// a test in a package that reported a fail result is still considered
+	// failed, to mitigate 'go test' not sending fail events in some cases
+	concluded := exec.Package("example.com/concluded")
+	assert.Equal(t, len(concluded.Failed), 1)
+	assert.Equal(t, concluded.Failed[0].Test.Name(), "TestMissing")
+	assert.Equal(t, len(concluded.Unfinished), 0)
+
+	// a test in a package with panic output is still considered failed, even
+	// though the package never reported a result
+	panicked := exec.Package("example.com/panicked")
+	assert.Equal(t, len(panicked.Failed), 1)
+	assert.Equal(t, panicked.Failed[0].Test.Name(), "TestTimeout")
+	assert.Equal(t, len(panicked.Unfinished), 0)
+
+	// a test in a package that never reported a result is unfinished, not
+	// failed, and its output is retained
+	assert.Equal(t, len(partial.Unfinished), 1)
+	tc := partial.Unfinished[0]
+	assert.Equal(t, tc.Test.Name(), "TestRunning")
+	assert.Equal(t, tc.Elapsed, neverFinished)
+	assert.DeepEqual(t, partial.OutputLines(tc),
+		[]string{"some diagnostic output\n"})
+
+	unfinished := exec.Unfinished()
+	assert.Equal(t, len(unfinished), 1)
+	assert.Equal(t, unfinished[0].Test.Name(), "TestRunning")
+
+	// no artificial events are emitted for unfinished tests
+	for _, event := range handler.events {
+		assert.Assert(t, event.Test != "TestRunning" || event.Action == ActionRun || event.Action == ActionOutput,
+			"unexpected event for unfinished test: %+v", event)
+	}
+}
+
+func TestScanTestOutput_InterruptedPackageFailure(t *testing.T) {
+	// Simulates a run interrupted by a signal (ex: Ctrl+C), where 'go test'
+	// reports a failure for the package that was running when the signal was
+	// received. TestRunning never reported a result, so it must be
+	// categorized as unfinished, not failed.
+	source := `{"Package":"example.com/partial","Action":"run"}
+{"Package":"example.com/partial","Test":"TestFailed","Action":"run"}
+{"Package":"example.com/partial","Test":"TestFailed","Action":"fail","Elapsed":0.3}
+{"Package":"example.com/partial","Test":"TestRunning","Action":"run"}
+{"Package":"example.com/partial","Test":"TestRunning","Action":"output","Output":"some diagnostic output\n"}
+{"Package":"example.com/partial","Action":"output","Output":"signal: interrupt\n"}
+{"Package":"example.com/partial","Action":"fail","Elapsed":6.5}
+`
+	exec, err := ScanTestOutput(ScanConfig{
+		Stdout:      strings.NewReader(source),
+		Interrupted: func() bool { return true },
+	})
+	assert.NilError(t, err)
+
+	pkg := exec.Package("example.com/partial")
+	assert.Equal(t, len(pkg.Failed), 1)
+	assert.Equal(t, pkg.Failed[0].Test.Name(), "TestFailed")
+
+	assert.Equal(t, len(pkg.Unfinished), 1)
+	assert.Equal(t, pkg.Unfinished[0].Test.Name(), "TestRunning")
+	assert.Equal(t, len(exec.Unfinished()), 1)
+
+	// the package failure was caused by the interruption, not by TestMain,
+	// so it must not be reported as a package level failure
+	assert.Assert(t, !pkg.TestMainFailed())
+	assert.Equal(t, len(exec.Failed()), 1)
+}
+
 func TestScanTestOutput_WithNonJSONLines(t *testing.T) {
 	source := golden.Get(t, "go-test-json-with-nonjson-stdout.out")
 	nonJSONLine := "|||This line is not valid test2json output.|||"

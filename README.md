@@ -68,12 +68,16 @@ A demonstration of three `--format` options.
 Following the formatted output is a summary of the test run. The summary includes:
 
  * The test output, and elapsed time, for any test that fails or is skipped.
+ * The test output for any test that did not finish because the test run was
+   interrupted (ex: by a signal). These tests are reported as unfinished, not
+   as passed or failed.
  * The build errors for any package that fails to build.
- * A `DONE` line with a count of tests run, tests skipped, tests failed, package build errors,
-   and the elapsed time including time to build.
+ * A `DONE` line with a count of tests run, tests skipped, tests failed, tests
+   that did not finish, package build errors, and the elapsed time including
+   time to build.
 
    ```
-   DONE 101 tests[, 3 skipped][, 2 failures][, 1 error] in 0.103s
+   DONE 101 tests[, 3 skipped][, 2 failures][, 1 unfinished][, 1 error] in 0.103s
    ```
 
 To hide parts of the summary use `--hide-summary section`.
@@ -86,7 +90,7 @@ gotestsum --hide-summary=skipped
 
 **Example: hide everything except the DONE line**
 ```
-gotestsum --hide-summary=skipped,failed,errors,output
+gotestsum --hide-summary=skipped,failed,errors,output,unfinished
 # or
 gotestsum --hide-summary=all
 ```
@@ -106,6 +110,11 @@ This file can be used to integrate with CI systems.
 ```
 gotestsum --junitfile unit-tests.xml
 ```
+
+If the test run is interrupted (ex: by a signal) before all tests complete,
+the report is still written. Tests that never reported a result are included
+as `<error>` testcases, not `<failure>`, so they can be distinguished from
+tests that failed.
 
 If the package names in the `testsuite.name` or `testcase.classname` fields do not
 work with your CI system these values can be customized using the
@@ -149,6 +158,7 @@ TESTS_ERRORS            # number of errors
 TESTS_FAILED            # number of failed tests
 TESTS_SKIPPED           # number of skipped tests
 TESTS_TOTAL             # number of tests run
+TESTS_UNFINISHED        # number of tests that did not finish (ex: the run was interrupted)
 ```
 
 To get more details about the test run, such as failure messages or the full list of failed

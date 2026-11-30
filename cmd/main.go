@@ -295,10 +295,13 @@ func run(opts *options) error {
 	}
 	defer handler.Close() //nolint:errcheck
 	cfg := testjson.ScanConfig{
-		Stdout:                   goTestProc.stdout,
-		Stderr:                   goTestProc.stderr,
-		Handler:                  handler,
-		Stop:                     cancel,
+		Stdout:  goTestProc.stdout,
+		Stderr:  goTestProc.stderr,
+		Handler: handler,
+		Stop:    cancel,
+		Interrupted: func() bool {
+			return atomic.LoadInt32(&goTestProc.signal) != 0
+		},
 		IgnoreNonJSONOutputLines: opts.ignoreNonJSONOutputLines,
 	}
 	exec, err := testjson.ScanTestOutput(cfg)
@@ -343,6 +346,12 @@ func finishRun(opts *options, exec *testjson.Execution, exitErr error) error {
 	}
 	if err := postRunHook(opts, exec); err != nil {
 		return fmt.Errorf("post run command failed: %w", err)
+	}
+	if exitErr == nil && len(exec.Unfinished()) > 0 {
+		// The test run ended before all tests reported a result (for example
+		// the process was interrupted by a signal), so the run can not be
+		// considered successful even though 'go test' exited 0.
+		exitErr = exitError{num: 1}
 	}
 	return exitErr
 }
@@ -519,7 +528,11 @@ const signalExitCode = 128
 
 func newSignalHandler(ctx context.Context, pid int, p *proc) {
 	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt)
+	// Catch SIGINT and SIGTERM so that the report and summary can be written
+	// before exiting. The signal is forwarded to the 'go test' process, and
+	// gotestsum exits after the process exits, so that diagnostics from the
+	// interrupted run are preserved.
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
 		defer signal.Stop(c)

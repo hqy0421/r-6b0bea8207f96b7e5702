@@ -1,0 +1,10 @@
+
+=== Failed
+=== FAIL: example.com/project/two TestFailed (0.10s)
+    two_test.go:18: assertion failed
+
+=== Unfinished
+=== UNFINISHED: example.com/project/two TestRunning (unknown)
+    two_test.go:30: still working...
+
+DONE 3 tests, 1 failure, 1 unfinished in 1.400s

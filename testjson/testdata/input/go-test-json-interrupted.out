@@ -1,0 +1,15 @@
+{"Time":"2023-03-01T10:00:00.000000001Z","Action":"run","Package":"example.com/project/one"}
+{"Time":"2023-03-01T10:00:00.100000000Z","Action":"run","Package":"example.com/project/one","Test":"TestPassed"}
+{"Time":"2023-03-01T10:00:00.100000001Z","Action":"output","Package":"example.com/project/one","Test":"TestPassed","Output":"=== RUN   TestPassed\n"}
+{"Time":"2023-03-01T10:00:00.200000000Z","Action":"output","Package":"example.com/project/one","Test":"TestPassed","Output":"--- PASS: TestPassed (0.10s)\n"}
+{"Time":"2023-03-01T10:00:00.200000001Z","Action":"pass","Package":"example.com/project/one","Test":"TestPassed","Elapsed":0.1}
+{"Time":"2023-03-01T10:00:00.300000000Z","Action":"pass","Package":"example.com/project/one","Elapsed":0.3}
+{"Time":"2023-03-01T10:00:01.000000000Z","Action":"run","Package":"example.com/project/two"}
+{"Time":"2023-03-01T10:00:01.100000000Z","Action":"run","Package":"example.com/project/two","Test":"TestFailed"}
+{"Time":"2023-03-01T10:00:01.100000001Z","Action":"output","Package":"example.com/project/two","Test":"TestFailed","Output":"=== RUN   TestFailed\n"}
+{"Time":"2023-03-01T10:00:01.200000000Z","Action":"output","Package":"example.com/project/two","Test":"TestFailed","Output":"    two_test.go:18: assertion failed\n"}
+{"Time":"2023-03-01T10:00:01.200000001Z","Action":"output","Package":"example.com/project/two","Test":"TestFailed","Output":"--- FAIL: TestFailed (0.10s)\n"}
+{"Time":"2023-03-01T10:00:01.200000002Z","Action":"fail","Package":"example.com/project/two","Test":"TestFailed","Elapsed":0.1}
+{"Time":"2023-03-01T10:00:01.300000000Z","Action":"run","Package":"example.com/project/two","Test":"TestRunning"}
+{"Time":"2023-03-01T10:00:01.300000001Z","Action":"output","Package":"example.com/project/two","Test":"TestRunning","Output":"=== RUN   TestRunning\n"}
+{"Time":"2023-03-01T10:00:01.400000000Z","Action":"output","Package":"example.com/project/two","Test":"TestRunning","Output":"    two_test.go:30: still working...\n"}
